@@ -257,9 +257,13 @@ def test_search_tool_reports_live_price_and_stock(authenticated_client: TestClie
     rows = {row["name"]: row for row in json.loads(result)["results"]}
     assert not is_error
     assert rows["Silla roja"]["price"] == "4,500.00" and rows["Silla roja"]["currency"] == "DOP"
-    assert rows["Silla roja"]["availability"] == "low" and rows["Silla roja"]["units_left"] == 3
-    assert rows["Silla verde"]["currency"] == "USD" and rows["Silla verde"]["availability"] == "out_of_stock"
-    assert rows["Silla gris"]["availability"] == "not_tracked"
+    assert rows["Silla roja"]["availability"] == "available"
+    assert rows["Silla roja"]["units_in_stock"] == 3 and rows["Silla roja"]["few_left"] is True
+    assert rows["Silla verde"]["currency"] == "USD" and rows["Silla verde"]["availability"] == "sold_out"
+    # Untracked stock reads as plain availability: no number and nothing to explain.
+    assert rows["Silla gris"]["availability"] == "available"
+    assert "units_in_stock" not in rows["Silla gris"] and "few_left" not in rows["Silla gris"]
+    assert "not_tracked" not in result and "not tracked" not in result
     with TestingSession() as db:
         search = build_product_specs(db, db.get(Agent, agent_id))[0]
         assert json.loads(search.handler({"query": "bicicleta"})[0])["results"] == []

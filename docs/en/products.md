@@ -32,7 +32,7 @@ Both doors edit the same rows.
 
 When an agent's client has at least one visible product, the agent gets two built-in tools on every channel (WhatsApp, the web widget, social channels and the playground):
 
-- `search_products(query)` returns up to five products with name, SKU, price, currency, availability and a short description. Availability is `in_stock`, `low` (5 or fewer, with the number left), `out_of_stock` or `not_tracked`. The search ignores case and accents, so "camara" finds "Cámara", and an empty query lists the first products.
+- `search_products(query)` returns up to five products with name, SKU, price, currency, availability and a short description. Availability is `available` or `sold_out`. A tracked quantity also comes as `units_in_stock`, and `few_left` marks 5 or fewer. An untracked quantity reads as plain `available` with no number. The agent brings up stock only when few are left or the customer asks. Asked how many of an untracked product there are, it says the product is available and asks how many the customer needs, without mentioning that stock is not tracked. The search ignores case and accents, so "camara" finds "Cámara", and an empty query lists the first products.
 - `send_product_photo(product)` sends up to three photos of the product named by SKU or name, as attachments through the conversation's channel. Voice agents do not get this tool.
 
 The rules for using the tools are in their descriptions, in the agent's prompt language. They tell the agent to search before quoting a price or stock, to quote the product's currency, to say when something is out of stock, and never to invent products.

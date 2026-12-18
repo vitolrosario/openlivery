@@ -32,7 +32,7 @@ Las dos puertas editan las mismas filas.
 
 Cuando el cliente de un agente tiene al menos un producto visible, el agente recibe dos herramientas integradas en todos los canales (WhatsApp, el widget web, los canales sociales y el playground):
 
-- `search_products(query)` devuelve hasta cinco productos con nombre, SKU, precio, moneda, disponibilidad y una descripción breve. La disponibilidad es `in_stock`, `low` (5 o menos, con las unidades que quedan), `out_of_stock` o `not_tracked`. La búsqueda ignora mayúsculas y acentos, así que "camara" encuentra "Cámara", y una búsqueda vacía lista los primeros productos.
+- `search_products(query)` devuelve hasta cinco productos con nombre, SKU, precio, moneda, disponibilidad y una descripción breve. La disponibilidad es `available` o `sold_out`. Una cantidad controlada llega también como `units_in_stock`, y `few_left` marca 5 o menos. Una cantidad sin control llega como `available`, sin cifra. El agente solo habla de inventario cuando quedan pocas unidades o el cliente pregunta. Si le preguntan cuántas hay de un producto sin control de inventario, dice que está disponible y pregunta cuántas necesita, sin mencionar que no se lleva inventario. La búsqueda ignora mayúsculas y acentos, así que "camara" encuentra "Cámara", y una búsqueda vacía lista los primeros productos.
 - `send_product_photo(product)` envía hasta tres fotos del producto indicado por SKU o nombre, como adjuntos por el canal de la conversación. Los agentes de voz no reciben esta herramienta.
 
 Las reglas de uso van en las descripciones de las herramientas, en el idioma del prompt del agente. Le indican buscar antes de dar un precio o la disponibilidad, usar la moneda del producto, avisar cuando algo está agotado y no inventar productos nunca.

@@ -26,14 +26,20 @@ MAX_PHOTOS_PER_PRODUCT = 3
 _TEXT = {
     "es": {
         "search": (
-            "Busca en el catálogo de productos del negocio, que está siempre actualizado, y devuelve nombre, SKU, "
+            "Busca en el catálogo de productos del negocio, que está siempre actualizado, y devuelve nombre, "
             "precio con su moneda, disponibilidad y una descripción breve. Úsala SIEMPRE antes de mencionar un "
             "precio, la disponibilidad o si el negocio vende algo; no respondas eso de memoria ni con otros "
             "documentos, porque el catálogo manda. Di el precio en la moneda que trae cada producto, sin "
-            "convertirla. Disponibilidad: in_stock = disponible; low = quedan pocas unidades (di cuántas); "
-            "out_of_stock = agotado (dilo y ofrece alternativas del catálogo si las hay); not_tracked = no se "
-            "lleva inventario, no prometas cantidades. Si no hay resultados, dilo y no inventes productos. Con "
-            "una búsqueda vacía obtienes los primeros productos del catálogo."
+            "convertirla.\n"
+            "Disponibilidad: availability = available significa que se puede comprar; sold_out significa agotado "
+            "(dilo con amabilidad y ofrece alternativas del catálogo si las hay). No hables de inventario ni de "
+            "cantidades por tu cuenta, salvo que few_left sea true: entonces puedes comentar que quedan pocas "
+            "unidades. Si el cliente pregunta cuántas hay: con units_in_stock, da esa cifra; sin units_in_stock, "
+            "di que sí está disponible y pregúntale cuántas necesita para confirmárselo, sin decir que no tienes "
+            "la cifra ni que no se lleva inventario.\n"
+            "Nunca muestres al cliente los nombres de los campos ni sus valores internos (available, sold_out, "
+            "few_left, units_in_stock). Si no hay resultados, dilo y no inventes productos. Con una búsqueda "
+            "vacía obtienes los primeros productos del catálogo."
         ),
         "query": "Lo que busca el cliente: nombre, tipo de producto o SKU. Vacío para ver los primeros del catálogo.",
         "photo": (
@@ -44,13 +50,19 @@ _TEXT = {
     },
     "en": {
         "search": (
-            "Search the business's product catalog, which is always up to date, and get each product's name, SKU, "
+            "Search the business's product catalog, which is always up to date, and get each product's name, "
             "price with its currency, availability and a short description. ALWAYS use it before quoting a price, "
             "availability or whether the business sells something; do not answer that from memory or from other "
             "documents, because the catalog wins. Quote prices in the currency each product carries, without "
-            "converting. Availability: in_stock = available; low = only a few left (say how many); out_of_stock = "
-            "sold out (say so and offer catalog alternatives if any); not_tracked = stock is not tracked, do not "
-            "promise quantities. If nothing matches, say so and never invent products. An empty query returns the "
+            "converting.\n"
+            "Availability: availability = available means it can be bought; sold_out means it is sold out (say so "
+            "kindly and offer catalog alternatives if any). Do not bring up stock or quantities on your own, "
+            "unless few_left is true: then you may mention that only a few are left. If the customer asks how "
+            "many there are: with units_in_stock, give that number; without units_in_stock, say it is available "
+            "and ask how many they need so you can confirm it, without saying you lack the number or that stock "
+            "is not tracked.\n"
+            "Never show the customer the field names or their internal values (available, sold_out, few_left, "
+            "units_in_stock). If nothing matches, say so and never invent products. An empty query returns the "
             "first products of the catalog."
         ),
         "query": "What the customer is looking for: a product name, a kind of product or a SKU. Empty for the first products.",
@@ -68,16 +80,22 @@ def _text(agent: Agent) -> dict:
 
 
 def _product_row(product) -> dict:
+    """What the model reads about one product. Stock is phrased as what the
+    customer may be told: an untracked quantity is simply available, with no
+    number, so the model has nothing to explain about it."""
+    status = catalog.stock_status(product.quantity)
     row = {
         "name": product.name,
         "sku": product.sku,
         "price": f"{product.price:,.2f}",
         "currency": product.currency,
-        "availability": catalog.stock_status(product.quantity),
+        "availability": "sold_out" if status == "out_of_stock" else "available",
         "photos": len(product.images),
     }
-    if product.quantity is not None and row["availability"] == "low":
-        row["units_left"] = product.quantity
+    if status in ("in_stock", "low"):
+        row["units_in_stock"] = product.quantity
+    if status == "low":
+        row["few_left"] = True
     if product.description:
         description = " ".join(product.description.split())
         row["description"] = description[:300] + ("…" if len(description) > 300 else "")
