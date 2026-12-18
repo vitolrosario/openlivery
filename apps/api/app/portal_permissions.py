@@ -28,6 +28,8 @@ CANNED_MANAGE = "canned.manage"
 TEAMS_MANAGE = "teams.manage"
 # The reports tab.
 REPORTS_VIEW = "reports.view"
+# Create, edit and delete catalog products. Reading the catalog is free.
+PRODUCTS_MANAGE = "products.manage"  # fork: products
 
 PERMISSIONS: tuple[str, ...] = (
     INBOX_DELETE,
@@ -37,6 +39,7 @@ PERMISSIONS: tuple[str, ...] = (
     CANNED_MANAGE,
     TEAMS_MANAGE,
     REPORTS_VIEW,
+    PRODUCTS_MANAGE,  # fork: products
 )
 
 ROLES: dict[str, frozenset[str]] = {

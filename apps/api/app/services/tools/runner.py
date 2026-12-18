@@ -16,6 +16,7 @@ from ...models import Agent, AgentTool
 from ..ai import Completion, chat_completion
 from .loop import tool_loop
 from .specs import build_tool_specs
+from ..product_tools import build_product_specs  # fork: products
 
 # Injected whenever the agent has tools: a failing tool must never be papered
 # over with the model's own knowledge.
@@ -52,6 +53,7 @@ async def run_completion(
     model = (model or agent.model).strip()
     rows = db.scalars(select(AgentTool).where(AgentTool.agent_id == agent.id, AgentTool.enabled.is_(True))).all()
     specs = build_tool_specs(list(rows)) + list(extra_specs or [])
+    specs += build_product_specs(db, agent)  # fork: products
     started = time.perf_counter()
     if not specs:
         completion = await chat_completion(agent.provider, base_url, api_key, model, messages, temperature=temperature, max_tokens=max_tokens)

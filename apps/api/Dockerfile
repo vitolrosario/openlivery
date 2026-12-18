@@ -33,4 +33,5 @@ USER openlivery
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# fork: products - the catalog tables have their own migration environment (migrations/products).
+CMD ["sh", "-c", "alembic upgrade head && alembic -c migrations/products/alembic.ini upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]

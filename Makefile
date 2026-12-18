@@ -58,6 +58,7 @@ ps: ## Show service status
 
 migrate: ## Apply Alembic migrations in the running api container
 	$(COMPOSE) exec api alembic upgrade head
+	$(COMPOSE) exec api alembic -c migrations/products/alembic.ini upgrade head # fork: products
 
 test: ## Run backend tests + rebuild web/whatsapp validation stages
 	$(COMPOSE) exec api pytest -q

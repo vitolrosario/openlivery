@@ -1,0 +1,31 @@
+/* Fork: products. Styles of the catalog editor, on the core's design tokens. */
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.toolbar input[type="search"] { flex: 1 1 220px; min-width: 0; }
+.currencyRow { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.currencyRow label { flex: 0 0 180px; }
+
+.list { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.row.hidden { opacity: .6; }
+.thumb { width: 52px; height: 52px; flex: 0 0 52px; border-radius: 8px; object-fit: cover; background: var(--surface-2); display: grid; place-items: center; color: var(--muted); }
+.info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.info small { color: var(--muted); font-size: 12px; }
+.price { font-weight: 700; white-space: nowrap; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.badge { padding: 2px 8px; border-radius: 99px; font-size: 11px; border: 1px solid var(--line); color: var(--muted); }
+.badge.out { color: var(--red-text); border-color: var(--red-line); background: var(--red-soft); }
+.actions { display: flex; gap: 4px; }
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.priceRow { display: grid; grid-template-columns: 1fr 120px; gap: 10px; }
+@media (max-width: 640px) { .grid2, .priceRow { grid-template-columns: 1fr; } }
+
+.images { display: flex; flex-wrap: wrap; gap: 10px; }
+.image { position: relative; width: 96px; display: flex; flex-direction: column; gap: 4px; }
+.image img { width: 96px; height: 96px; border-radius: 8px; object-fit: cover; border: 1px solid var(--line); }
+.image.cover img { border-color: var(--purple); box-shadow: 0 0 0 1px var(--purple); }
+.imageActions { display: flex; justify-content: space-between; }
+.addImage { width: 96px; height: 96px; border: 1px dashed var(--line-strong); border-radius: 8px; display: grid; place-items: center; text-align: center; color: var(--muted); background: transparent; cursor: pointer; font-size: 12px; }
+.addImage:disabled { cursor: default; opacity: .6; }

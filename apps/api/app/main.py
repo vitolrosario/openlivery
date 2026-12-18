@@ -35,6 +35,7 @@ from .routers import (
     social_webhook,
     telegram,
 )
+from .routers import products  # fork: products
 
 
 settings = get_settings()
@@ -159,3 +160,5 @@ app.include_router(social_webhook.public_router, prefix="/api")
 app.include_router(telegram.router, prefix="/api")
 app.include_router(phone.router, prefix="/api")
 app.include_router(phone.public_router, prefix="/api")
+app.include_router(products.router, prefix="/api")  # fork: products
+app.include_router(products.portal_router, prefix="/api")  # fork: products
