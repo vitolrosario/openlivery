@@ -26,7 +26,18 @@ A booking locks the client's settings row while it checks and inserts. Two custo
 ## Who manages it
 
 - **The agency**, from the client page, on the **Appointments** tab.
-- **The client**, from their portal, under **Settings → Appointments**. Changing services, hours, closed days or settings needs the `booking.manage` permission, which portal admins hold. Through the API, anyone signed in to the portal can see the agenda and book or cancel appointments, the same way they work the inbox.
+- **The client**, from their portal, under **Appointments** in the main menu. Everyone signed in sees the agenda and can book, move and cancel appointments, the same way they work the inbox. Services, hours, closed days and settings show only to roles holding `booking.manage`, which portal admins hold. The API enforces the same split.
+
+## The agenda
+
+The agenda has four views. Each browser remembers the last one used, and phones start on the list.
+
+- **Month:** the month as a grid, with up to three appointments per day and "+N more". Closed days are striped. Clicking a day opens it in the day view.
+- **Week:** a time grid from Monday to Sunday, with one block per appointment sized to its duration and overlapping appointments side by side. Open hours are white, and a red line marks the current time. Clicking an empty time starts a new appointment there. On a phone the week scrolls sideways.
+- **Day:** the same grid for one day, next to a **Free times** panel. Pick a service and click a free time to book it.
+- **List:** the next 30 days, grouped by day.
+
+Clicking an appointment shows when it is, the phone, its reference and who booked it, and lets you edit its notes, change its time or cancel it. The agenda refreshes every 30 seconds, so the agent's bookings appear on their own.
 
 Staff can book a time outside the hours, for example a favor for a regular customer, but never into a slot that is already full. The agent only books times the availability check offers.
 

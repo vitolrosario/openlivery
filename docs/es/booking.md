@@ -26,7 +26,18 @@ Al agendar, se bloquea la fila de ajustes del cliente mientras se revisa y se gu
 ## Quién lo gestiona
 
 - **La agencia**, desde la página del cliente, en la pestaña **Citas**.
-- **El cliente**, desde su portal, en **Configuración → Citas**. Cambiar servicios, horario, días cerrados o ajustes requiere el permiso `booking.manage`, que tienen los administradores del portal. Por la API, cualquier persona con sesión en el portal puede ver la agenda y agendar o cancelar citas, igual que atiende el inbox.
+- **El cliente**, desde su portal, en **Citas** del menú principal. Todas las personas con sesión ven la agenda y pueden agendar, mover y cancelar citas, igual que atienden el inbox. Los servicios, el horario, los días cerrados y los ajustes solo aparecen para los roles con `booking.manage`, que tienen los administradores del portal. La API aplica la misma división.
+
+## La agenda
+
+La agenda tiene cuatro vistas. Cada navegador recuerda la última que se usó, y los teléfonos empiezan en la lista.
+
+- **Mes:** el mes en cuadrícula, con hasta tres citas por día y "+N más". Los días cerrados aparecen rayados. Al hacer clic en un día se abre en la vista de día.
+- **Semana:** una cuadrícula por horas de lunes a domingo, con un bloque por cita del tamaño de su duración y las citas superpuestas una al lado de otra. Las horas abiertas son blancas y una línea roja marca la hora actual. Al hacer clic en una hora vacía se empieza una cita nueva ahí. En el teléfono, la semana se desplaza de lado.
+- **Día:** la misma cuadrícula para un día, junto al panel **Horas libres**. Eliges un servicio y haces clic en una hora libre para agendarla.
+- **Lista:** los próximos 30 días, agrupados por día.
+
+Al hacer clic en una cita se ve cuándo es, el teléfono, su código y quién la agendó, y se pueden editar sus notas, cambiarle la hora o cancelarla. La agenda se actualiza cada 30 segundos, así que las citas que agenda el agente aparecen solas.
 
 El personal puede agendar fuera del horario, por ejemplo un favor para un cliente habitual, pero nunca en un horario que ya está lleno. El agente solo agenda horas que la consulta de disponibilidad ofreció.
 

@@ -46,7 +46,8 @@ From `apps/web`, run `npx tsc --noEmit`, `npm run lint` and `npm run build`. The
 | `apps/api/Dockerfile` | The start command also runs the products migration environment. |
 | `Makefile` | `make migrate` also runs the products migration environment. |
 | `apps/web/app/clients/[id]/[[...section]]/page.tsx` | Imports, the `products` and `booking` tab ids, their tab entries and tab bodies. |
-| `apps/web/app/portal/[slug]/settings.tsx` | Imports, the `products` and `booking` tabs (shown with `products.manage` and `booking.manage`) and their bodies. |
+| `apps/web/app/portal/[slug]/settings.tsx` | Imports, the `products` tab (shown with `products.manage`) and its body. |
+| `apps/web/app/portal/[slug]/[[...section]]/page.tsx` | One import, `"booking"` in `PortalView` and `PORTAL_VIEWS`, and three inline insertions in the long JSX line: `<PortalBookingNav …/>` after the Contacts link, `view === "booking" ? <PortalBookingNav.Title /> :` at the start of the header title, and `view === "booking" ? <PortalBookingView …/> :` before the settings branch. That line is the one upstream edits most often: when it conflicts, take upstream's line and re-insert the three snippets. |
 | `apps/web/app/agents/[id]/[[...section]]/page.tsx` | Imports, and `AgentProductsToggle` and `AgentBookingToggle` in the Knowledge tab. |
 
 ## Fork-only files
@@ -64,7 +65,7 @@ From `apps/web`, run `npx tsc --noEmit`, `npm run lint` and `npm run build`. The
 | `apps/api/migrations/products/` | The fork's Alembic environment (catalog and appointments), version table `alembic_version_products`. |
 | `apps/api/tests/test_products.py`, `apps/api/tests/test_booking.py` | Tests. |
 | `apps/web/components/products/` | `ProductCatalog`, `AgentProductsToggle`, types and styles. |
-| `apps/web/components/booking/` | `BookingManager`, `AgentBookingToggle`, types and styles. |
+| `apps/web/components/booking/` | `BookingManager`, the agenda and calendar views, the portal menu entry, `AgentBookingToggle`, types and styles. |
 | `apps/web/lib/products/i18n.ts`, `apps/web/lib/booking/i18n.ts` | English and Spanish UI copy, kept out of `lib/i18n/dicts`. |
 | `docs/en/products.md`, `docs/es/products.md`, `docs/en/booking.md`, `docs/es/booking.md` | Feature docs. |
 | `FORK.md` | This file. |

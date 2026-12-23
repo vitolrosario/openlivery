@@ -2,12 +2,12 @@
 
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.range { flex: 1 1 auto; text-transform: capitalize; font-size: 13px; }
+.range { flex: 1 1 auto; font-size: 13px; }
 .check { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 6px; font-size: 12px; }
 .check input { width: auto; }
 
 .day { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
-.day h4 { margin: 0; font-size: 13px; text-transform: capitalize; }
+.day h4 { margin: 0; font-size: 13px; }
 .today { border-color: var(--purple); }
 
 .appointment { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--surface-2); }
@@ -28,5 +28,38 @@
 .hoursRow { display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
 .ranges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rangeItem { display: inline-flex; align-items: center; gap: 4px; }
-.rangeItem input { width: 110px; }
+.rangeItem input { width: 140px; }
 @media (max-width: 640px) { .hoursRow { grid-template-columns: 1fr; } }
+
+/* Agenda toolbar */
+.calToolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.navGroup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.calTitle { font-size: 16px; margin-left: 4px; }
+.segmented { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); }
+.segmented button { all: unset; padding: 5px 11px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--muted); }
+.segmented button.segOn { background: var(--surface); color: inherit; box-shadow: 0 1px 3px rgba(var(--shadow-rgb), calc(.15 * var(--shadow-k))); }
+
+/* Day view with the free-times panel */
+.dayLayout { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 12px; align-items: start; }
+.freePanel { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.freePanel h4 { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.freeDay { font-weight: 600; }
+@media (max-width: 900px) { .dayLayout { grid-template-columns: 1fr; } .freePanel { position: static; } }
+
+/* Appointment details */
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.facts dd:first-of-type { }
+
+/* Screen */
+.screen { display: flex; flex-direction: column; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.screenHead { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 20px; }
+.screenHead h2 { margin: 0 0 4px; font-size: 18px; }
+.screenHead p { margin: 0; color: var(--muted); font-size: 13px; max-width: 720px; }
+.tz { color: var(--muted); font-size: 12px; padding-top: 4px; }
+.tzWarn { color: var(--red-text); background: var(--red-soft); border: 1px solid var(--red-line); border-radius: 8px; padding: 6px 10px; font-size: 12px; max-width: 420px; }
+@media (max-width: 640px) { .screen { padding: 12px; } }
+
+/* Dates read "lunes, 21 de diciembre": only the first letter goes up. */
+.range::first-letter, .calTitle::first-letter, .day h4::first-letter, .freeDay::first-letter, .facts dd:first-of-type::first-letter { text-transform: uppercase; }

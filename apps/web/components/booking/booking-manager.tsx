@@ -1,37 +1,25 @@
 "use client";
 // Fork: booking. The appointments screen, shared by the agency's client page and
 // the client's portal: both point it at their own API base.
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, LoaderCircle, Pencil, Plus, Save, Settings2, Trash2, X } from "lucide-react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { CalendarDays, Clock, LoaderCircle, Pencil, Plus, Save, Settings2, Trash2, X } from "lucide-react";
 import { Alert, EmptyState, Modal } from "@/components/ui";
 import { SectionTabs } from "@/components/section-tabs";
 import { useToast } from "@/components/toast";
 import { api, messageFrom } from "@/lib/api";
 import { useBookingT, type BookingT } from "@/lib/booking/i18n";
 import { CURRENCIES } from "@/components/products/types";
-import { STEPS, type Appointment, type BookingService, type BookingSettings, type Closure, type HoursRange } from "./types";
+import { STEPS, type BookingService, type BookingSettings, type Closure, type HoursRange } from "./types";
+import { Agenda } from "./agenda";
+import { fmt } from "./dates";
 import styles from "./booking.module.css";
 
 type View = "agenda" | "services" | "hours" | "settings";
 
-// --- Calendar dates as YYYY-MM-DD strings, so no browser timezone sneaks in.
-function todayIn(tz: string): string {
-  try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
-  catch { return new Date().toISOString().slice(0, 10); }
-}
-function addDays(day: string, n: number): string {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
-/** 0 = Monday, like the API. */
-function weekdayOf(day: string): number { return (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7; }
-function mondayOf(day: string): string { return addDays(day, -weekdayOf(day)); }
-function dayLabel(day: string, lang: string): string {
-  return new Date(`${day}T12:00:00Z`).toLocaleDateString(lang === "es" ? "es" : "en", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-}
+function dayLabel(day: string, lang: string): string { return fmt.long(day, lang); }
 
-export function BookingManager({ base, canManage }: { base: string; canManage: boolean }) {
+/** ``hideTitle`` when the page around it already names the screen (the portal's header). */
+export function BookingManager({ base, canManage, hideTitle = false }: { base: string; canManage: boolean; hideTitle?: boolean }) {
   const { t, lang } = useBookingT();
   const [view, setView] = useState<View>("agenda");
   const [settings, setSettings] = useState<BookingSettings | null>(null);
@@ -55,15 +43,16 @@ export function BookingManager({ base, canManage }: { base: string; canManage: b
     ] : []),
   ];
 
-  return <section className="form-section">
-    <div className="section-copy">
-      <h2>{t("title")}</h2><p>{t("copy")}</p>
-      {settings && <p className="field-help">{settings.timezone === "UTC" ? t("timezoneUtc") : t("timezoneNote", { tz: settings.timezone })}</p>}
-      {!canManage && <p className="field-help">{t("readOnly")}</p>}
-    </div>
-    <div className="form-fields">
+  // Full width: a calendar needs the room the two-column form layout gives its copy.
+  return <section className={styles.screen}>
+    <header className={styles.screenHead}>
+      <div>{!hideTitle && <h2>{t("title")}</h2>}<p>{canManage ? t("copy") : t("readOnly")}</p></div>
+      {settings && <small className={settings.timezone === "UTC" ? styles.tzWarn : styles.tz}>{settings.timezone === "UTC" ? t("timezoneUtc") : t("timezoneNote", { tz: settings.timezone })}</small>}
+    </header>
+    <div className={styles.stack}>
       {error && <Alert>{error}</Alert>}
       {!settings ? <p className="field-help"><LoaderCircle className="spin" size={14} /></p> : <>
+        {/* People who only work the agenda get it directly, with no tabs. */}
         {tabs.length > 1 && <SectionTabs<View> tabs={tabs} value={view} onChange={setView} />}
         {view === "agenda" && <Agenda base={base} settings={settings} services={services} t={t} lang={lang} />}
         {view === "services" && canManage && <Services base={base} services={services} onChange={load} t={t} />}
@@ -72,121 +61,6 @@ export function BookingManager({ base, canManage }: { base: string; canManage: b
       </>}
     </div>
   </section>;
-}
-
-// --- Agenda ---------------------------------------------------------------------------
-
-function Agenda({ base, settings, services, t, lang }: { base: string; settings: BookingSettings; services: BookingService[]; t: BookingT; lang: string }) {
-  const toast = useToast();
-  const today = todayIn(settings.timezone);
-  const [week, setWeek] = useState(() => mondayOf(today));
-  const [items, setItems] = useState<Appointment[] | null>(null);
-  const [showCancelled, setShowCancelled] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [cancelling, setCancelling] = useState<Appointment | null>(null);
-  const [error, setError] = useState("");
-
-  const load = useCallback(async () => {
-    try {
-      const params = new URLSearchParams({ from: week, to: addDays(week, 6), include_cancelled: String(showCancelled) });
-      setItems(await api<Appointment[]>(`${base}/appointments?${params}`));
-    } catch (err) { setError(messageFrom(err)); }
-  }, [base, week, showCancelled]);
-  useEffect(() => { load(); }, [load]);
-
-  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(week, i)), [week]);
-
-  async function cancel(item: Appointment) {
-    try {
-      await api(`${base}/appointments/${item.id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) });
-      setCancelling(null); toast.success(t("cancelled")); load();
-    } catch (err) { setError(messageFrom(err)); }
-  }
-
-  const sourceLabel = (s: Appointment["source"]) => (s === "agent" ? t("sourceAgent") : s === "portal" ? t("sourcePortal") : t("sourceAgency"));
-
-  return <div className={styles.stack}>
-    <div className={styles.toolbar}>
-      <button type="button" className="icon-button" title={t("prevWeek")} aria-label={t("prevWeek")} onClick={() => setWeek(addDays(week, -7))}><ChevronLeft size={16} /></button>
-      <button type="button" className="button secondary small" onClick={() => setWeek(mondayOf(today))}>{t("thisWeek")}</button>
-      <button type="button" className="icon-button" title={t("nextWeek")} aria-label={t("nextWeek")} onClick={() => setWeek(addDays(week, 7))}><ChevronRight size={16} /></button>
-      <strong className={styles.range}>{dayLabel(week, lang)} – {dayLabel(addDays(week, 6), lang)}</strong>
-      <label className={styles.check}><input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} /> {t("showCancelled")}</label>
-      {services.some((s) => s.active) && <button type="button" className="button primary" onClick={() => setCreating(true)}><Plus size={15} /> {t("newAppointment")}</button>}
-    </div>
-    {error && <Alert>{error}</Alert>}
-    {items === null ? <p className="field-help"><LoaderCircle className="spin" size={14} /></p> : days.map((day) => {
-      const list = items.filter((a) => a.start_local.slice(0, 10) === day);
-      return <div key={day} className={`${styles.day}${day === today ? ` ${styles.today}` : ""}`}>
-        <h4>{dayLabel(day, lang)}</h4>
-        {!list.length ? <small className="muted">{t("noAppointments")}</small> : list.map((a) => <div key={a.id} className={`${styles.appointment}${a.status === "cancelled" ? ` ${styles.cancelledRow}` : ""}`}>
-          <span className={styles.time}>{a.start_local.slice(11)}–{a.end_local.slice(11)}</span>
-          <div className={styles.info}>
-            <strong>{a.customer_name} · {a.service_name}</strong>
-            <small>{[a.customer_phone, t("reference", { code: a.reference }), sourceLabel(a.source), a.status === "cancelled" ? t("statusCancelled") : ""].filter(Boolean).join(" · ")}</small>
-            {a.notes && <small>{a.notes}</small>}
-          </div>
-          {a.status === "confirmed" && <button type="button" className="icon-button danger" title={t("cancelAppointment")} aria-label={t("cancelAppointment")} onClick={() => setCancelling(a)}><X size={15} /></button>}
-        </div>)}
-      </div>;
-    })}
-    {creating && <NewAppointment base={base} services={services.filter((s) => s.active)} today={today} t={t} onClose={() => setCreating(false)} onBooked={(a) => { setCreating(false); toast.success(t("booked")); setWeek(mondayOf(a.start_local.slice(0, 10))); load(); }} />}
-    <Modal open={!!cancelling} title={t("cancelAppointment")} onClose={() => setCancelling(null)}>
-      <div className="modal-form">
-        <p className="modal-copy">{cancelling ? t("cancelConfirm", { name: cancelling.customer_name, when: `${dayLabel(cancelling.start_local.slice(0, 10), lang)} ${cancelling.start_local.slice(11)}` }) : ""}</p>
-        <div className="modal-actions"><button type="button" className="button" onClick={() => setCancelling(null)}>{t("keep")}</button><button type="button" className="button danger" onClick={() => cancelling && cancel(cancelling)}>{t("cancelAppointment")}</button></div>
-      </div>
-    </Modal>
-  </div>;
-}
-
-function NewAppointment({ base, services, today, t, onClose, onBooked }: { base: string; services: BookingService[]; today: string; t: BookingT; onClose: () => void; onBooked: (a: Appointment) => void }) {
-  const [serviceId, setServiceId] = useState(services[0]?.id ?? "");
-  const [day, setDay] = useState(today);
-  const [time, setTime] = useState("");
-  const [times, setTimes] = useState<string[] | null>(null);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [notes, setNotes] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!serviceId || !day) return;
-    let live = true;
-    api<{ times: string[] }>(`${base}/availability?${new URLSearchParams({ service_id: serviceId, date: day })}`)
-      .then((r) => { if (live) { setTimes(r.times); setTime((current) => (current && r.times.includes(current) ? current : r.times[0] ?? "")); } })
-      .catch(() => live && setTimes([]));
-    return () => { live = false; };
-  }, [base, serviceId, day]);
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true); setError("");
-    try {
-      onBooked(await api<Appointment>(`${base}/appointments`, { method: "POST", body: JSON.stringify({ service_id: serviceId, start: `${day}T${time}`, customer_name: name.trim(), customer_phone: phone.trim(), notes: notes.trim() }) }));
-    } catch (err) { setError(messageFrom(err)); } finally { setBusy(false); }
-  }
-
-  return <Modal open title={t("newAppointment")} onClose={onClose}>
-    <form className="modal-form" onSubmit={save}>
-      <label>{t("service")}<select value={serviceId} onChange={(e) => setServiceId(e.target.value)} required>{services.map((s) => <option key={s.id} value={s.id}>{s.name} · {t("minutes", { count: s.duration_minutes })}</option>)}</select></label>
-      <div className={styles.grid2}>
-        <label>{t("date")}<input type="date" value={day} onChange={(e) => setDay(e.target.value)} required /></label>
-        <label>{t("time")}<input type="time" value={time} onChange={(e) => setTime(e.target.value)} required list="booking-free-times" /></label>
-      </div>
-      <datalist id="booking-free-times">{(times ?? []).map((x) => <option key={x} value={x} />)}</datalist>
-      {times && <div className={styles.chips}>{times.length ? times.map((x) => <button type="button" key={x} className={x === time ? styles.chipOn : styles.chip} onClick={() => setTime(x)}>{x}</button>) : <small className="muted">{t("noTimes")}</small>}</div>}
-      <span className="field-help">{t("timeHint")}</span>
-      <div className={styles.grid2}>
-        <label>{t("customerName")}<input value={name} onChange={(e) => setName(e.target.value)} required maxLength={180} /></label>
-        <label>{t("customerPhone")}<input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={40} inputMode="tel" /></label>
-      </div>
-      <label>{t("notes")}<textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} /></label>
-      {error && <Alert>{error}</Alert>}
-      <div className="modal-actions"><button type="button" className="button" onClick={onClose}>{t("cancel")}</button><button className="button primary" disabled={busy || !time}>{busy ? <LoaderCircle className="spin" size={16} /> : <><Save size={15} /> {t("save")}</>}</button></div>
-    </form>
-  </Modal>;
 }
 
 // --- Services ---------------------------------------------------------------------------
