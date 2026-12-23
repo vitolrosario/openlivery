@@ -20,6 +20,9 @@ import { TemplateWebhooksView } from "@/components/template-webhooks";
 import { ProductCatalog } from "@/components/products/product-catalog"; // fork: products
 import { useProductsT } from "@/lib/products/i18n"; // fork: products
 import { Package } from "lucide-react"; // fork: products
+import { BookingManager } from "@/components/booking/booking-manager"; // fork: booking
+import { useBookingT } from "@/lib/booking/i18n"; // fork: booking
+import { CalendarDays } from "lucide-react"; // fork: booking
 import { FormSkeleton, ListRowsSkeleton } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { PasswordInput } from "@/components/password-input";
@@ -37,8 +40,8 @@ import { useLanguage, useT } from "@/lib/i18n";
 import { businessLabel, useIndustries } from "@/lib/industries";
 import type { Client, ClientDomain, PhoneLine, PortalRole, PortalUser, SocialChannel, TelegramChannel, WhatsAppChannel, WhatsAppCloudChannel, WidgetChannel } from "@/types";
 
-type Tab = "details" | "agents" | "channels" | "teams" | "tags" | "fields" | "templates" | "webhooks" | "portal" | "products"; // fork: products
-const TABS: Tab[] = ["details", "agents", "channels", "teams", "tags", "fields", "templates", "webhooks", "portal", "products"]; // fork: products
+type Tab = "details" | "agents" | "channels" | "teams" | "tags" | "fields" | "templates" | "webhooks" | "portal" | "products" | "booking"; // fork: products, booking
+const TABS: Tab[] = ["details", "agents", "channels", "teams", "tags", "fields", "templates", "webhooks", "portal", "products", "booking"]; // fork: products, booking
 type ChannelKey = "whatsapp_cloud" | "whatsapp" | "webchat" | "instagram" | "messenger" | "telegram" | "phone";
 /** A channel's setup view, named in the address as `/channels/<kind>`. */
 type ChannelKind = "whatsapp-cloud" | "whatsapp" | "webchat" | "instagram" | "messenger" | "telegram" | "phone";
@@ -75,6 +78,7 @@ type DeletionPreview = { agents: number; channels: number; conversations: number
 export default function ClientDetailPage() {
   const { t, lang } = useLanguage();
   const productsT = useProductsT(); // fork: products
+  const { t: bookingT } = useBookingT(); // fork: booking
   const toast = useToast();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -203,6 +207,7 @@ export default function ClientDetailPage() {
       { id: "fields", label: t("clients.detail.tabFields"), icon: ListChecks },
       { id: "templates", label: t("clients.detail.tabTemplates"), icon: FileText },
       { id: "products", label: productsT("tab"), icon: Package }, // fork: products
+      { id: "booking", label: bookingT("tab"), icon: CalendarDays }, // fork: booking
       { id: "webhooks", label: t("clients.detail.tabWebhooks"), icon: Webhook },
       { id: "portal", label: t("clients.detail.tabPortal"), icon: Globe2 },
     ]} />
@@ -241,6 +246,7 @@ export default function ClientDetailPage() {
     {tab === "fields" && <div className="embedded-portal-view"><ContactFieldsView base={`/clients/${client.id}/contact-fields`} /></div>}
     {tab === "templates" && <div className="embedded-portal-view"><TemplatesView base={`/clients/${client.id}`} /></div>}
     {tab === "products" && <div className="embedded-portal-view"><ProductCatalog base={`/clients/${client.id}/products`} canManage /></div>} {/* fork: products */}
+    {tab === "booking" && <div className="embedded-portal-view"><BookingManager base={`/clients/${client.id}/booking`} canManage /></div>} {/* fork: booking */}
     {tab === "webhooks" && <div className="embedded-portal-view page-form"><ConversationWebhookView base={`/clients/${client.id}`} /><TemplateWebhooksView base={`/clients/${client.id}`} agents={client.agents} /></div>}
     {tab === "portal" && <><form className="page-form" onSubmit={savePortal}><section className="form-section"><div className="section-copy"><h2>{t("clients.detail.portalTitle")}</h2><p>{t("clients.detail.portalCopy")}</p></div><div className="form-fields"><label>{t("clients.detail.portalTitleLabel")}<input name="portal_title" defaultValue={client.portal_title} placeholder={t("clients.detail.portalTitlePlaceholder", { name: client.name })} /></label><label>{t("clients.detail.portalUrl")}<div className="slug-input"><span>{origin.replace(/^https?:\/\//, "")}/portal/</span><input name="portal_slug" defaultValue={client.portal_slug} /></div></label><div className="url-preview"><code>{portalUrl}</code><button type="button" onClick={() => navigator.clipboard.writeText(portalUrl)}><Copy size={15} /> {t("clients.detail.copy")}</button>{client.portal_enabled && <a href={portalUrl} target="_blank"><ExternalLink size={15} /> {t("clients.detail.open")}</a>}</div><label className="switch-row"><span><strong>{t("clients.detail.publishPortal")}</strong><small>{t("clients.detail.publishPortalHint")}</small></span><input name="portal_enabled" type="checkbox" defaultChecked={client.portal_enabled} /></label></div></section><div className="form-footer"><button className="button primary" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Save size={17} />} {t("clients.detail.savePortal")}</button></div></form><PortalUsers clientId={client.id} /><PortalDomain clientId={client.id} domain={domain} onChange={setDomain} /></>}
   </div>;

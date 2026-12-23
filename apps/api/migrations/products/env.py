@@ -12,10 +12,14 @@ from sqlalchemy import engine_from_config, pool
 
 from app.config import get_settings
 from app.database import Base
-from app import models, models_products  # noqa: F401
+from app import models, models_booking, models_products  # noqa: F401
 
 VERSION_TABLE = "alembic_version_products"
-CATALOG_TABLES = {"products", "product_images", "client_product_settings", "agent_product_settings"}
+CATALOG_TABLES = {
+    "products", "product_images", "client_product_settings", "agent_product_settings",
+    # Appointments share this environment: one fork migration chain to run.
+    "booking_settings", "booking_services", "booking_hours", "booking_closures", "appointments", "agent_booking_settings",
+}
 
 config = context.config
 config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))

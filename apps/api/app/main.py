@@ -36,6 +36,7 @@ from .routers import (
     telegram,
 )
 from .routers import products  # fork: products
+from .routers import booking  # fork: booking
 
 
 settings = get_settings()
@@ -162,3 +163,5 @@ app.include_router(phone.router, prefix="/api")
 app.include_router(phone.public_router, prefix="/api")
 app.include_router(products.router, prefix="/api")  # fork: products
 app.include_router(products.portal_router, prefix="/api")  # fork: products
+app.include_router(booking.router, prefix="/api")  # fork: booking
+app.include_router(booking.portal_router, prefix="/api")  # fork: booking

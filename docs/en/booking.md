@@ -1,0 +1,78 @@
+# Appointments (fork)
+
+> Leer en español: [booking.md](../es/booking.md)
+
+This fork lets each client take appointments. The client's agents check free times, book, find and cancel appointments in conversation, on every channel. The agency and the client's portal see and manage the same agenda. No external calendar is involved: services, hours and appointments live in OpenLivery's database.
+
+## What a business configures
+
+- **Services:** name, description, duration (5 minutes to 12 hours), an optional price and currency, and whether it can be booked. A client can have up to 100.
+- **Hours:** open ranges per weekday in the business's clock, up to 4 per day. Two ranges make a break, and a day with no range is closed.
+- **Closed days:** holidays and days off. Nothing can be booked on them.
+- **Settings:**
+  - *Start times every* N minutes (5 to 120, default 30).
+  - *Minimum notice* (default 60 minutes).
+  - *Book up to* N days ahead (default 30).
+  - *Appointments at the same time* (default 1), for chairs, rooms or people who attend at once.
+
+Times are in the client's timezone, set on the client's **Details** tab. A client left on UTC gets a warning on the Appointments screen.
+
+## How free times are computed
+
+Nothing is precomputed. For a day and a service, the open ranges are sliced every *start times every* minutes. A start is kept when the whole service fits inside the range, it is past the minimum notice, the day is within the booking window and not closed, and fewer confirmed appointments overlap it than *appointments at the same time*. Appointments of any service count toward that limit.
+
+A booking locks the client's settings row while it checks and inserts. Two customers asking for the last free seat at once cannot both get it.
+
+## Who manages it
+
+- **The agency**, from the client page, on the **Appointments** tab.
+- **The client**, from their portal, under **Settings → Appointments**. Changing services, hours, closed days or settings needs the `booking.manage` permission, which portal admins hold. Through the API, anyone signed in to the portal can see the agenda and book or cancel appointments, the same way they work the inbox.
+
+Staff can book a time outside the hours, for example a favor for a regular customer, but never into a slot that is already full. The agent only books times the availability check offers.
+
+## How the agent uses it
+
+When an agent's client has at least one bookable service, the agent gets four built-in tools:
+
+- `check_availability(service, date)` returns free times for the day, or the next days with room. Times are in the business's clock, together with today's date there.
+- `book_appointment(service, start, customer_name, customer_phone, notes)` books one of the offered times and returns a 6-character reference.
+- `find_appointments(customer_phone)` lists the customer's upcoming appointments.
+- `cancel_appointment(reference, customer_phone)` cancels an appointment. It needs both the reference and the phone the appointment was booked with, so knowing someone's number is not enough to cancel their appointment.
+
+On real channels the agent takes the customer's phone from the conversation's Contact section, and asks for it only when it is missing. Phones match however they are written ("809-555-1234" and "18095551234" are the same number). When the phone matches a contact of the client, the appointment is linked to it.
+
+The rules ride in the tool descriptions, in the agent's prompt language. They tell the agent never to invent or offer a time the check did not return, never to say an appointment is booked before the tool succeeds, and to confirm the service, day, time and reference afterwards. To change an appointment, the agent books the new time and then cancels the old one.
+
+Keep the agent's own instructions consistent with the hours set here. If the instructions say "Monday to Friday, 9 to 5" while the hours include Saturday, the agent may repeat the instructions to the customer.
+
+### Turning it off for one agent
+
+The agent editor's **Knowledge** tab has a **Book appointments** switch, on by default. When it is off, that agent gets no booking tools.
+
+## Not included yet
+
+- Reminders before the appointment. The follow-ups and WhatsApp templates are where they would go.
+- Notifying the business of each new booking.
+- Staff with their own calendars (who attends whom). *Appointments at the same time* covers interchangeable seats only.
+- Syncing with Google Calendar or Outlook.
+
+## API
+
+Agency door, authenticated as agency staff, under `/api/clients/{client_id}/booking`. Portal door, the same routes under `/api/portal/{slug}/booking`.
+
+- `GET`/`PUT .../settings`
+- `GET`/`POST .../services`, `PATCH`/`DELETE .../services/{service_id}`
+- `GET`/`PUT .../hours`, with body `{"ranges": [{"weekday": 0, "start_time": "09:00", "end_time": "13:00"}]}`. `weekday` 0 is Monday.
+- `GET`/`POST .../closures`, `DELETE .../closures/{closure_id}`
+- `GET .../availability?service_id=&date=YYYY-MM-DD`
+- `GET .../appointments?from=YYYY-MM-DD&to=YYYY-MM-DD&include_cancelled=false` (at most three months)
+- `POST .../appointments`, with body `{"service_id": ..., "start": "YYYY-MM-DDTHH:MM", "customer_name": ..., "customer_phone": ..., "notes": ...}`
+- `PATCH .../appointments/{appointment_id}`, to change `start`, the name, phone or notes, or `{"status": "cancelled"}`
+
+Times sent and returned as `start`, `start_local` and `end_local` are the business's local clock. `start_at` and `end_at` are the UTC instants.
+
+`GET`/`PUT /api/agents/{agent_id}/booking/settings`, with body `{"booking_enabled": true}`.
+
+## Database
+
+The tables are `booking_settings`, `booking_services`, `booking_hours`, `booking_closures`, `appointments` and `agent_booking_settings`. They are created by `p0002_booking` in the fork's migration environment (`apps/api/migrations/products/`), which the container applies after the core migrations.

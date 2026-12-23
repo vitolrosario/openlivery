@@ -30,6 +30,9 @@ TEAMS_MANAGE = "teams.manage"
 REPORTS_VIEW = "reports.view"
 # Create, edit and delete catalog products. Reading the catalog is free.
 PRODUCTS_MANAGE = "products.manage"  # fork: products
+# Edit bookable services, hours, closed days and booking settings. Seeing the
+# agenda and booking or cancelling appointments is free.
+BOOKING_MANAGE = "booking.manage"  # fork: booking
 
 PERMISSIONS: tuple[str, ...] = (
     INBOX_DELETE,
@@ -40,6 +43,7 @@ PERMISSIONS: tuple[str, ...] = (
     TEAMS_MANAGE,
     REPORTS_VIEW,
     PRODUCTS_MANAGE,  # fork: products
+    BOOKING_MANAGE,  # fork: booking
 )
 
 ROLES: dict[str, frozenset[str]] = {

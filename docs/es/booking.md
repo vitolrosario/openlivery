@@ -1,0 +1,78 @@
+# Citas (fork)
+
+> Read in English: [booking.md](../en/booking.md)
+
+Este fork permite que cada cliente reciba citas. Los agentes del cliente consultan horas libres, agendan, buscan y cancelan citas dentro de la conversación, en todos los canales. La agencia y el portal del cliente ven y gestionan la misma agenda. No interviene ningún calendario externo: los servicios, el horario y las citas viven en la base de datos de OpenLivery.
+
+## Qué configura un negocio
+
+- **Servicios:** nombre, descripción, duración (de 5 minutos a 12 horas), precio y moneda opcionales, y si se puede reservar. Un cliente puede tener hasta 100.
+- **Horario:** rangos abiertos por día de la semana en la hora del negocio, hasta 4 por día. Dos rangos forman un descanso, y un día sin rangos está cerrado.
+- **Días cerrados:** feriados y días libres. No se puede reservar en ellos.
+- **Ajustes:**
+  - *Horarios cada* N minutos (de 5 a 120, por defecto 30).
+  - *Anticipación mínima* (por defecto 60 minutos).
+  - *Reservar hasta* N días adelante (por defecto 30).
+  - *Citas a la misma hora* (por defecto 1), para sillas, salas o personas que atienden a la vez.
+
+Las horas están en la zona horaria del cliente, que se configura en la pestaña **Detalles** del cliente. Si el cliente queda en UTC, la pantalla de Citas muestra un aviso.
+
+## Cómo se calculan las horas libres
+
+No se calcula nada por adelantado. Para un día y un servicio, los rangos abiertos se dividen cada *horarios cada* minutos. Una hora de inicio se conserva si el servicio completo cabe dentro del rango, ya pasó la anticipación mínima, el día está dentro de la ventana de reserva y no está cerrado, y hay menos citas confirmadas superpuestas que *citas a la misma hora*. Las citas de cualquier servicio cuentan para ese límite.
+
+Al agendar, se bloquea la fila de ajustes del cliente mientras se revisa y se guarda la cita. Dos clientes que piden el último cupo a la vez no pueden quedarse ambos con él.
+
+## Quién lo gestiona
+
+- **La agencia**, desde la página del cliente, en la pestaña **Citas**.
+- **El cliente**, desde su portal, en **Configuración → Citas**. Cambiar servicios, horario, días cerrados o ajustes requiere el permiso `booking.manage`, que tienen los administradores del portal. Por la API, cualquier persona con sesión en el portal puede ver la agenda y agendar o cancelar citas, igual que atiende el inbox.
+
+El personal puede agendar fuera del horario, por ejemplo un favor para un cliente habitual, pero nunca en un horario que ya está lleno. El agente solo agenda horas que la consulta de disponibilidad ofreció.
+
+## Cómo lo usa el agente
+
+Cuando el cliente de un agente tiene al menos un servicio reservable, el agente recibe cuatro herramientas integradas:
+
+- `check_availability(service, date)` devuelve las horas libres del día, o los próximos días con espacio. Las horas vienen en la hora del negocio, junto con la fecha de hoy allí.
+- `book_appointment(service, start, customer_name, customer_phone, notes)` agenda una de las horas ofrecidas y devuelve un código de reserva de 6 caracteres.
+- `find_appointments(customer_phone)` lista las próximas citas del cliente.
+- `cancel_appointment(reference, customer_phone)` cancela una cita. Necesita el código y el teléfono con que se agendó, así que conocer el número de alguien no basta para cancelar su cita.
+
+En los canales reales, el agente toma el teléfono del cliente de la sección Contacto de la conversación y solo lo pide si falta. Los teléfonos coinciden aunque se escriban distinto ("809-555-1234" y "18095551234" son el mismo número). Si el teléfono coincide con un contacto del cliente, la cita queda vinculada a él.
+
+Las reglas van en las descripciones de las herramientas, en el idioma del prompt del agente. Le indican no inventar ni ofrecer una hora que la consulta no devolvió, no decir que la cita quedó agendada antes de que la herramienta responda con éxito, y confirmar después el servicio, el día, la hora y el código. Para cambiar una cita, el agente agenda la nueva hora y luego cancela la anterior.
+
+Mantén las instrucciones del agente coherentes con el horario configurado aquí. Si las instrucciones dicen "lunes a viernes, de 9 a 5" y el horario incluye el sábado, el agente puede repetirle las instrucciones al cliente.
+
+### Desactivarlo para un agente
+
+La pestaña **Conocimiento** del editor del agente tiene el interruptor **Agendar citas**, activado por defecto. Si se desactiva, ese agente no recibe las herramientas de citas.
+
+## Todavía no incluido
+
+- Recordatorios antes de la cita. Los seguimientos y las plantillas de WhatsApp son donde irían.
+- Avisarle al negocio de cada cita nueva.
+- Personal con calendario propio (quién atiende a quién). *Citas a la misma hora* solo cubre cupos intercambiables.
+- Sincronizar con Google Calendar u Outlook.
+
+## API
+
+Puerta de la agencia, con sesión de la agencia, bajo `/api/clients/{client_id}/booking`. Puerta del portal, las mismas rutas bajo `/api/portal/{slug}/booking`.
+
+- `GET`/`PUT .../settings`
+- `GET`/`POST .../services`, `PATCH`/`DELETE .../services/{service_id}`
+- `GET`/`PUT .../hours`, con cuerpo `{"ranges": [{"weekday": 0, "start_time": "09:00", "end_time": "13:00"}]}`. `weekday` 0 es lunes.
+- `GET`/`POST .../closures`, `DELETE .../closures/{closure_id}`
+- `GET .../availability?service_id=&date=AAAA-MM-DD`
+- `GET .../appointments?from=AAAA-MM-DD&to=AAAA-MM-DD&include_cancelled=false` (tres meses como máximo)
+- `POST .../appointments`, con cuerpo `{"service_id": ..., "start": "AAAA-MM-DDTHH:MM", "customer_name": ..., "customer_phone": ..., "notes": ...}`
+- `PATCH .../appointments/{appointment_id}`, para cambiar `start`, el nombre, el teléfono o las notas, o `{"status": "cancelled"}`
+
+Las horas que se envían y se devuelven como `start`, `start_local` y `end_local` están en la hora local del negocio. `start_at` y `end_at` son los instantes en UTC.
+
+`GET`/`PUT /api/agents/{agent_id}/booking/settings`, con cuerpo `{"booking_enabled": true}`.
+
+## Base de datos
+
+Las tablas son `booking_settings`, `booking_services`, `booking_hours`, `booking_closures`, `appointments` y `agent_booking_settings`. Las crea `p0002_booking` en el entorno de migraciones del fork (`apps/api/migrations/products/`), que el contenedor aplica después de las migraciones principales.
