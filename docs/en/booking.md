@@ -47,10 +47,22 @@ When an agent's client has at least one bookable service, the agent gets four bu
 
 - `check_availability(service, date)` returns free times for the day, or the next days with room. Times are in the business's clock, together with today's date there.
 - `book_appointment(service, start, customer_name, customer_phone, notes)` books one of the offered times and returns a 6-character reference.
-- `find_appointments(customer_phone)` lists the customer's upcoming appointments.
-- `cancel_appointment(reference, customer_phone)` cancels an appointment. It needs both the reference and the phone the appointment was booked with, so knowing someone's number is not enough to cancel their appointment.
+- `find_appointments()` lists the upcoming appointments of the person writing in the chat.
+- `cancel_appointment(reference)` cancels one of them, by its reference.
 
-On real channels the agent takes the customer's phone from the conversation's Contact section, and asks for it only when it is missing. Phones match however they are written ("809-555-1234" and "18095551234" are the same number). When the phone matches a contact of the client, the appointment is linked to it.
+### Whose appointments a chat can manage
+
+A customer can only find and cancel their own appointments. Who they are comes from the conversation, never from a phone or name they type:
+
+- **WhatsApp and phone calls:** the number the channel itself carries. Appointments booked with that number are theirs, wherever they were booked, including by staff.
+- **Every channel:** appointments booked in the same chat, or for the same contact.
+- **Anything else** is refused. Saying "my number is 809…" with someone else's number finds nothing, and a reference that belongs to someone else does not cancel.
+
+An appointment booked from a chat is linked to that chat and its contact. On WhatsApp it takes the chat's number unless the customer gives another one, for example when booking for a relative, and it stays theirs to manage either way.
+
+The **playground** is the exception. Staff rehearse as any customer there, so the phone passed to the tools is taken at its word.
+
+Phones match however they are written ("809-555-1234" and "18095551234" are the same number).
 
 The rules ride in the tool descriptions, in the agent's prompt language. They tell the agent never to invent or offer a time the check did not return, never to say an appointment is booked before the tool succeeds, and to confirm the service, day, time and reference afterwards. To change an appointment, the agent books the new time and then cancels the old one.
 

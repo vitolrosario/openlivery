@@ -47,10 +47,22 @@ Cuando el cliente de un agente tiene al menos un servicio reservable, el agente 
 
 - `check_availability(service, date)` devuelve las horas libres del día, o los próximos días con espacio. Las horas vienen en la hora del negocio, junto con la fecha de hoy allí.
 - `book_appointment(service, start, customer_name, customer_phone, notes)` agenda una de las horas ofrecidas y devuelve un código de reserva de 6 caracteres.
-- `find_appointments(customer_phone)` lista las próximas citas del cliente.
-- `cancel_appointment(reference, customer_phone)` cancela una cita. Necesita el código y el teléfono con que se agendó, así que conocer el número de alguien no basta para cancelar su cita.
+- `find_appointments()` lista las próximas citas de la persona que escribe en el chat.
+- `cancel_appointment(reference)` cancela una de ellas, por su código.
 
-En los canales reales, el agente toma el teléfono del cliente de la sección Contacto de la conversación y solo lo pide si falta. Los teléfonos coinciden aunque se escriban distinto ("809-555-1234" y "18095551234" son el mismo número). Si el teléfono coincide con un contacto del cliente, la cita queda vinculada a él.
+### Qué citas puede gestionar un chat
+
+Un cliente solo puede buscar y cancelar sus propias citas. Quién es sale de la conversación, nunca de un teléfono o nombre que escriba:
+
+- **WhatsApp y llamadas:** el número que trae el propio canal. Las citas agendadas con ese número son suyas, sin importar dónde se agendaron, incluso si las agendó el personal.
+- **Cualquier canal:** las citas agendadas en el mismo chat o para el mismo contacto.
+- **Todo lo demás** se rechaza. Decir "mi número es 809…" con el número de otra persona no encuentra nada, y un código que pertenece a otra persona no cancela.
+
+Una cita agendada desde un chat queda vinculada a ese chat y a su contacto. En WhatsApp toma el número del chat, salvo que el cliente dé otro, por ejemplo al agendar para un familiar, y en ambos casos la sigue gestionando quien la agendó.
+
+El **playground** es la excepción. Ahí el personal ensaya como cualquier cliente, así que el teléfono que recibe la herramienta se toma tal cual.
+
+Los teléfonos coinciden aunque se escriban distinto ("809-555-1234" y "18095551234" son el mismo número).
 
 Las reglas van en las descripciones de las herramientas, en el idioma del prompt del agente. Le indican no inventar ni ofrecer una hora que la consulta no devolvió, no decir que la cita quedó agendada antes de que la herramienta responda con éxito, y confirmar después el servicio, el día, la hora y el código. Para cambiar una cita, el agente agenda la nueva hora y luego cancela la anterior.
 

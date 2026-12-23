@@ -366,7 +366,7 @@ def _contact_for(db: Session, client_id: uuid.UUID, phone: str | None) -> uuid.U
 def book(
     db: Session, client_id: uuid.UUID, service: BookingService, start: datetime, *, customer_name: str,
     customer_phone: str = "", notes: str = "", source: str = "agent", agent_id: uuid.UUID | None = None,
-    enforce_rules: bool = True, now: datetime | None = None,
+    enforce_rules: bool = True, now: datetime | None = None, customer: "Customer | None" = None,
 ) -> Appointment:
     """Take an appointment. ``enforce_rules`` (the agent) only accepts a start
     that ``available_starts`` offers; staff may book outside the hours, but
@@ -392,7 +392,11 @@ def book(
         raise BookingError(409, "That time is already full")
     appointment = Appointment(
         client_id=client_id, service_id=service.id, service_name=service.name, start_at=start, end_at=end,
-        customer_name=name, customer_phone=phone, contact_id=_contact_for(db, client_id, phone),
+        customer_name=name, customer_phone=phone,
+        # From a chat, the appointment belongs to whoever is writing, whatever
+        # number they typed; staff bookings are matched to a contact by phone.
+        contact_id=(customer.contact_id if customer and customer.contact_id else _contact_for(db, client_id, phone)),
+        conversation_id=customer.conversation_id if customer else None,
         notes=(notes or "").strip()[:MAX_NOTES_CHARS], status="confirmed", source=source, agent_id=agent_id,
         reference=_reference(db, client_id),
     )
@@ -460,14 +464,48 @@ def update_appointment(db: Session, client_id: uuid.UUID, appointment_id: uuid.U
     return appointment
 
 
-def upcoming_for_phone(db: Session, client_id: uuid.UUID, phone: str, *, now: datetime | None = None) -> list[Appointment]:
+
+
+@dataclass(frozen=True)
+class Customer:
+    """Who is writing, as the conversation proves it, never as the model says.
+
+    ``verified_phone`` is set only where the channel itself carries the number
+    (WhatsApp, a phone call). ``rehearsal`` is the playground, where staff test
+    as anyone and the phone the model passes is taken at its word."""
+
+    conversation_id: uuid.UUID | None = None
+    contact_id: uuid.UUID | None = None
+    verified_phone: str | None = None
+    rehearsal: bool = False
+
+    @property
+    def known(self) -> bool:
+        return self.rehearsal or bool(self.conversation_id or self.contact_id or self.verified_phone)
+
+
+def owns(appointment: Appointment, customer: Customer, claimed_phone: str | None = None) -> bool:
+    """Whether ``customer`` may see and cancel ``appointment`` from a chat."""
+    if customer.rehearsal:
+        return phones_match(appointment.customer_phone, claimed_phone)
+    if customer.contact_id and appointment.contact_id == customer.contact_id:
+        return True
+    if customer.conversation_id and appointment.conversation_id == customer.conversation_id:
+        return True
+    return bool(customer.verified_phone) and phones_match(appointment.customer_phone, customer.verified_phone)
+
+
+def upcoming_for_customer(db: Session, client_id: uuid.UUID, customer: Customer, claimed_phone: str | None = None,
+                          *, now: datetime | None = None) -> list[Appointment]:
+    if not customer.known:
+        return []
     now = now or now_utc()
     rows = db.scalars(
         select(Appointment).where(
             Appointment.client_id == client_id, Appointment.status == "confirmed", Appointment.end_at > now,
         ).order_by(Appointment.start_at)
     ).all()
-    return [row for row in rows if phones_match(row.customer_phone, phone)]
+    return [row for row in rows if owns(row, customer, claimed_phone)]
 
 
 def find_by_reference(db: Session, client_id: uuid.UUID, reference: str) -> Appointment | None:

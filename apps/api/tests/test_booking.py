@@ -188,47 +188,174 @@ def test_tools_only_with_active_services_and_the_agent_switch_on(authenticated_c
         assert build_booking_specs(db, db.get(Agent, agent_id)) == []
 
 
-def test_tools_check_book_find_and_cancel(authenticated_client: TestClient):
+def _load_conversation(db, conversation_id: str):
+    """Put the conversation in the session, the way every reply path does."""
+    from app.models import Conversation
+    return db.get(Conversation, conversation_id)
+
+
+def _as_channel(conversation_id: str, channel: str, chat_id: str | None = None) -> None:
+    from app.models import Conversation
+    with TestingSession() as db:
+        conversation = db.get(Conversation, conversation_id)
+        conversation.channel = channel
+        conversation.external_chat_id = chat_id
+        db.commit()
+
+
+def test_playground_rehearses_as_anyone(authenticated_client: TestClient):
+    """Staff test from the playground, so there the phone the model passes is
+    taken at its word."""
     client = authenticated_client
     agent_id, client_id = _business(client)
     _open_every_day(client, client_id)
     _service(client, client_id, name="Corte de cabello", duration_minutes=45)
     day = datetime.now(TZ).date() + timedelta(days=2)
+    conversation = client.post("/api/conversations", json={"agent_id": agent_id}).json()
 
-    def specs():
-        db = TestingSession()
-        return db, {s.name: s for s in build_booking_specs(db, db.get(Agent, agent_id))}
+    with TestingSession() as db:
+        held = _load_conversation(db, conversation["id"])  # noqa: F841 - kept alive, as the reply paths do
+        tools = {s.name: s for s in build_booking_specs(db, db.get(Agent, agent_id))}
+        result = json.loads(tools[CHECK_TOOL].handler({"service": "corte de cabello", "date": day.isoformat()})[0])
+        assert result["requested_day_available"] and result["timezone"] == "America/Santo_Domingo"
+        first = result["days"][0]["times"][0]
+        assert first == f"{day} 08:00"
+        assert tools[CHECK_TOOL].handler({"service": "Masaje"})[1] is True
+        booked = json.loads(tools[BOOK_TOOL].handler({
+            "service": "Corte de cabello", "start": first, "customer_name": "Ana Pérez", "customer_phone": "+1 809-555-1234",
+        })[0])
+        assert booked["booked"] and booked["time"] == "08:00" and booked["ends"] == "08:45" and len(booked["reference"]) == 6
+        again = tools[BOOK_TOOL].handler({"service": "Corte de cabello", "start": first, "customer_name": "Luis", "customer_phone": "8095550000"})
+        assert again[1] is True and "no longer available" in again[0]
+        odd = tools[BOOK_TOOL].handler({"service": "Corte de cabello", "start": f"{day} 08:10", "customer_name": "Luis", "customer_phone": "8095550000"})
+        assert odd[1] is True
 
-    db, tools = specs()
-    result = json.loads(tools[CHECK_TOOL].handler({"service": "corte de cabello", "date": day.isoformat()})[0])
-    assert result["requested_day_available"] and result["timezone"] == "America/Santo_Domingo"
-    first = result["days"][0]["times"][0]
-    assert first == f"{day} 08:00"
-    assert tools[CHECK_TOOL].handler({"service": "Masaje"})[1] is True
-
-    booked = json.loads(tools[BOOK_TOOL].handler({
-        "service": "Corte de cabello", "start": first, "customer_name": "Ana Pérez", "customer_phone": "+1 809-555-1234",
-    })[0])
-    assert booked["booked"] and booked["time"] == "08:00" and booked["ends"] == "08:45" and len(booked["reference"]) == 6
-    # The same seat cannot be taken twice, and a made-up time is refused.
-    again = tools[BOOK_TOOL].handler({"service": "Corte de cabello", "start": first, "customer_name": "Luis", "customer_phone": "8095550000"})
-    assert again[1] is True and "no longer available" in again[0]
-    odd = tools[BOOK_TOOL].handler({"service": "Corte de cabello", "start": f"{day} 08:10", "customer_name": "Luis", "customer_phone": "8095550000"})
-    assert odd[1] is True
-    db.close()
-
-    db, tools = specs()
-    found = json.loads(tools[FIND_TOOL].handler({"customer_phone": "18095551234"})[0])["appointments"]
-    assert [a["reference"] for a in found] == [booked["reference"]]
-    assert json.loads(tools[FIND_TOOL].handler({"customer_phone": "8095559999"})[0])["appointments"] == []
-    # Cancelling needs the reference and the phone it was booked with.
-    assert tools[CANCEL_TOOL].handler({"reference": booked["reference"], "customer_phone": "8095559999"})[1] is True
-    cancelled = json.loads(tools[CANCEL_TOOL].handler({"reference": booked["reference"].lower(), "customer_phone": "809 555 1234"})[0])
-    assert cancelled["cancelled"]
-    db.close()
+    with TestingSession() as db:
+        held = _load_conversation(db, conversation["id"])  # noqa: F841 - kept alive, as the reply paths do
+        tools = {s.name: s for s in build_booking_specs(db, db.get(Agent, agent_id))}
+        found = json.loads(tools[FIND_TOOL].handler({"customer_phone": "18095551234"})[0])["appointments"]
+        assert [a["reference"] for a in found] == [booked["reference"]]
+        assert tools[CANCEL_TOOL].handler({"reference": booked["reference"], "customer_phone": "8095559999"})[1] is True
+        assert json.loads(tools[CANCEL_TOOL].handler({"reference": booked["reference"].lower(), "customer_phone": "809 555 1234"})[0])["cancelled"]
     with TestingSession() as db:
         row = db.scalar(select(Appointment))
         assert row.status == "cancelled" and row.source == "agent" and str(row.agent_id) == agent_id
+
+
+def test_on_whatsapp_a_customer_only_manages_their_own_appointments(authenticated_client: TestClient):
+    """The number the chat comes from decides whose appointments these are,
+    whatever phone or reference the customer types."""
+    client = authenticated_client
+    agent_id, client_id = _business(client)
+    _open_every_day(client, client_id)
+    service = _service(client, client_id, name="Consulta", duration_minutes=30)
+    day = datetime.now(TZ).date() + timedelta(days=2)
+    # Someone else's appointment, booked by staff with their number.
+    other = client.post(f"/api/clients/{client_id}/booking/appointments", json={
+        "service_id": service["id"], "start": f"{day}T10:00", "customer_name": "Otra Persona", "customer_phone": "18095550000",
+    }).json()
+    mine_by_staff = client.post(f"/api/clients/{client_id}/booking/appointments", json={
+        "service_id": service["id"], "start": f"{day}T11:00", "customer_name": "Victor", "customer_phone": "809-555-1234",
+    }).json()
+
+    chat = client.post("/api/conversations", json={"agent_id": agent_id}).json()
+    _as_channel(chat["id"], "whatsapp", "18095551234@s.whatsapp.net")
+    with TestingSession() as db:
+        held = _load_conversation(db, chat["id"])  # noqa: F841 - kept alive, as the reply paths do
+        tools = {s.name: s for s in build_booking_specs(db, db.get(Agent, agent_id))}
+        # Claiming the other person's number changes nothing.
+        found = json.loads(tools[FIND_TOOL].handler({"customer_phone": "18095550000"})[0])["appointments"]
+        assert [a["reference"] for a in found] == [mine_by_staff["reference"]]
+        refused = tools[CANCEL_TOOL].handler({"reference": other["reference"], "customer_phone": "18095550000"})
+        assert refused[1] is True
+        booked = json.loads(tools[BOOK_TOOL].handler({
+            "service": "Consulta", "start": f"{day} 12:00", "customer_name": "Victor", "customer_phone": "",
+        })[0])
+        assert booked["booked"]
+        assert json.loads(tools[CANCEL_TOOL].handler({"reference": mine_by_staff["reference"]})[0])["cancelled"]
+    with TestingSession() as db:
+        rows = {a.customer_name + a.start_at.astimezone(TZ).strftime("%H"): a for a in db.scalars(select(Appointment))}
+        assert rows["Otra Persona10"].status == "confirmed"
+        made = rows["Victor12"]
+        # Booked from the chat: the chat's number, its contact and the conversation.
+        assert made.customer_phone == "18095551234" and str(made.conversation_id) == chat["id"]
+
+
+def test_on_the_widget_only_what_this_chat_booked(authenticated_client: TestClient):
+    """No channel number to trust: the chat and its contact are the proof."""
+    client = authenticated_client
+    agent_id, client_id = _business(client)
+    _open_every_day(client, client_id)
+    service = _service(client, client_id, name="Consulta", duration_minutes=30)
+    day = datetime.now(TZ).date() + timedelta(days=2)
+    stranger = client.post(f"/api/clients/{client_id}/booking/appointments", json={
+        "service_id": service["id"], "start": f"{day}T10:00", "customer_name": "Otra", "customer_phone": "8095551234",
+    }).json()
+    chat = client.post("/api/conversations", json={"agent_id": agent_id}).json()
+    _as_channel(chat["id"], "widget")
+    with TestingSession() as db:
+        held = _load_conversation(db, chat["id"])  # noqa: F841 - kept alive, as the reply paths do
+        tools = {s.name: s for s in build_booking_specs(db, db.get(Agent, agent_id))}
+        assert json.loads(tools[FIND_TOOL].handler({"customer_phone": "8095551234"})[0])["appointments"] == []
+        assert tools[CANCEL_TOOL].handler({"reference": stranger["reference"], "customer_phone": "8095551234"})[1] is True
+        booked = json.loads(tools[BOOK_TOOL].handler({
+            "service": "Consulta", "start": f"{day} 12:00", "customer_name": "Visitante", "customer_phone": "8095557777",
+        })[0])
+        found = json.loads(tools[FIND_TOOL].handler({})[0])["appointments"]
+        assert [a["reference"] for a in found] == [booked["reference"]]
+
+
+def test_without_a_conversation_nothing_can_be_managed(authenticated_client: TestClient):
+    client = authenticated_client
+    agent_id, client_id = _business(client)
+    _open_every_day(client, client_id)
+    service = _service(client, client_id)
+    day = datetime.now(TZ).date() + timedelta(days=2)
+    made = client.post(f"/api/clients/{client_id}/booking/appointments", json={
+        "service_id": service["id"], "start": f"{day}T10:00", "customer_name": "Ana", "customer_phone": "8095551234",
+    }).json()
+    with TestingSession() as db:
+        tools = {s.name: s for s in build_booking_specs(db, db.get(Agent, agent_id))}
+        assert tools[FIND_TOOL].handler({"customer_phone": "8095551234"})[1] is True
+        assert tools[CANCEL_TOOL].handler({"reference": made["reference"], "customer_phone": "8095551234"})[1] is True
+
+
+def test_a_real_whatsapp_reply_sees_the_chats_number(authenticated_client: TestClient, monkeypatch):
+    """Through the actual inbound path: the conversation the tools read is the
+    one the message arrived in."""
+    from unittest.mock import AsyncMock
+    from app.config import get_settings
+    from app.services import whatsapp as whatsapp_service
+
+    client = authenticated_client
+    agent_id, client_id = _business(client)
+    _open_every_day(client, client_id)
+    service = _service(client, client_id, name="Consulta", duration_minutes=30)
+    day = datetime.now(TZ).date() + timedelta(days=2)
+    other = client.post(f"/api/clients/{client_id}/booking/appointments", json={
+        "service_id": service["id"], "start": f"{day}T10:00", "customer_name": "Otra", "customer_phone": "573009990000",
+    }).json()
+    channel = client.put(f"/api/whatsapp/channels/{client_id}", json={"agent_id": agent_id}).json()
+    monkeypatch.setattr(whatsapp_service, "bridge_command", AsyncMock(return_value={}))
+    llm_calls: list[dict] = []
+    _patch_httpx(monkeypatch, ai_module, _ScriptedLLM([
+        _tool_call_reply("call_1", CANCEL_TOOL, json.dumps({"reference": other["reference"], "customer_phone": "573009990000"})),
+        _tool_call_reply("call_2", BOOK_TOOL, json.dumps({"service": "Consulta", "start": f"{day} 12:00", "customer_name": "Sam", "customer_phone": ""})),
+        _text_reply("Listo."),
+    ], llm_calls))
+    response = client.post(
+        f"/api/internal/whatsapp/channels/{channel['id']}/inbound",
+        headers={"X-Bridge-Token": get_settings().whatsapp_bridge_token},
+        json={"external_message_id": "wa-1", "remote_jid": "573001112233@s.whatsapp.net", "sender_name": "Sam", "text": "Cancela la cita " + other["reference"]},
+    )
+    assert response.status_code == 200, response.text
+    tool_messages = [m for m in llm_calls[-1]["payload"]["messages"] if m["role"] == "tool"]
+    assert tool_messages[0]["content"].startswith("Tool call failed")
+    assert '"booked": true' in tool_messages[1]["content"]
+    with TestingSession() as db:
+        rows = {a.customer_name: a for a in db.scalars(select(Appointment))}
+        assert rows["Otra"].status == "confirmed"
+        assert rows["Sam"].customer_phone == "573001112233" and rows["Sam"].conversation_id is not None
 
 
 def test_playground_books_through_the_tools(authenticated_client: TestClient, monkeypatch):

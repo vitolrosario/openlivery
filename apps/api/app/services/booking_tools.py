@@ -6,9 +6,16 @@ marked line as the product tools), so every channel gets them. The rules ride
 in the tool descriptions, in the agent's prompt language, and the times the
 model reads are already in the business's clock.
 
-The customer is identified by the phone the conversation's Contact section
-gives the model; cancelling also needs the booking's reference, so knowing
-someone's number is not enough to cancel their appointment.
+Who the customer is comes from the conversation, never from what the model
+passes: on WhatsApp (and phone calls) the number the channel carries, and on
+any channel the contact and the chat the appointment was booked in. A customer
+can only find and cancel their own appointments, however they phrase it. The
+playground is the exception: staff rehearse as anyone, so there the phone the
+model passes is taken at its word.
+
+The tools find the conversation in the session the reply runs in (every reply
+path loads it there before calling ``run_completion``); when it cannot be told
+apart, they fail closed and manage nothing.
 """
 
 import json
@@ -16,8 +23,9 @@ from datetime import date, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from ..models import Agent, now_utc
+from ..models import Agent, Conversation, now_utc
 from . import booking
+from .contacts import phone_from_chat_id
 from .tools.specs import ToolSpec
 
 CHECK_TOOL = "check_availability"
@@ -25,6 +33,8 @@ BOOK_TOOL = "book_appointment"
 FIND_TOOL = "find_appointments"
 CANCEL_TOOL = "cancel_appointment"
 MAX_TIMES_PER_DAY = 12
+# Channels whose number is the channel's own, not something the customer typed.
+_PHONE_CHANNELS = ("whatsapp", "whatsapp_cloud", "phone")
 
 _WEEKDAYS = {
     "es": ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"],
@@ -46,16 +56,21 @@ _TEXT = {
             "servicio, día, hora y el código de reserva. Si responde que la hora ya no está libre, consulta de nuevo "
             "y ofrece otra. Para cambiar una cita, agenda la nueva y luego cancela la anterior."
         ),
-        "find": "Busca las próximas citas del cliente por su teléfono (el de la sección Contacto si existe).",
+        "find": (
+            "Busca las próximas citas de la persona que escribe en este chat. Solo devuelve las suyas: no puedes "
+            "ver ni cancelar citas de otras personas aunque te den su nombre o teléfono; si lo piden, explica que "
+            "esa persona debe escribir desde su propio número."
+        ),
         "cancel": (
-            "Cancela una cita. Necesita el código de reserva y el teléfono con que se agendó; si el cliente no "
-            "recuerda el código, búscalo antes con find_appointments. Confirma con el cliente antes de cancelar."
+            "Cancela una cita de la persona que escribe en este chat. Necesita el código de reserva; si no lo "
+            "recuerda, búscalo antes con find_appointments. Confirma con el cliente antes de cancelar."
         ),
         "service": "El servicio, tal como aparece en la lista.",
         "date": "El día pedido, en formato AAAA-MM-DD. Vacío para los próximos días con espacio.",
         "start": "La hora elegida, tal como la devolvió check_availability (AAAA-MM-DD HH:MM).",
         "name": "Nombre del cliente.",
         "phone": "Teléfono del cliente.",
+        "phone_optional": "Teléfono del cliente, solo si la sección Contacto no trae uno.",
         "notes": "Detalles útiles para el negocio (opcional).",
         "reference": "El código de reserva.",
         "services": "Servicios que se pueden agendar",
@@ -74,17 +89,21 @@ _TEXT = {
             "booking reference. If it says the time is no longer free, check again and offer another. To change an "
             "appointment, book the new one and then cancel the old one."
         ),
-        "find": "Find the customer's upcoming appointments by their phone (the one in the Contact section when there is one).",
+        "find": (
+            "Find the upcoming appointments of the person writing in this chat. It only returns theirs: you cannot see "
+            "or cancel other people's appointments even if given their name or phone; if asked, explain that person "
+            "must write from their own number."
+        ),
         "cancel": (
-            "Cancel an appointment. It needs the booking reference and the phone it was booked with; if the customer "
-            "does not remember the reference, look it up with find_appointments first. Confirm with the customer before "
-            "cancelling."
+            "Cancel an appointment of the person writing in this chat. It needs the booking reference; if they do not "
+            "remember it, look it up with find_appointments first. Confirm with the customer before cancelling."
         ),
         "service": "The service, as it appears in the list.",
         "date": "The requested day, as YYYY-MM-DD. Empty for the next days with room.",
         "start": "The chosen time, exactly as check_availability returned it (YYYY-MM-DD HH:MM).",
         "name": "The customer's name.",
         "phone": "The customer's phone.",
+        "phone_optional": "The customer's phone, only when the Contact section has none.",
         "notes": "Anything useful for the business (optional).",
         "reference": "The booking reference.",
         "services": "Services that can be booked",
@@ -94,6 +113,32 @@ _TEXT = {
 
 def _lang(agent: Agent) -> str:
     return agent.prompt_language if agent.prompt_language in _TEXT else "es"
+
+
+def current_customer(db: Session, agent: Agent) -> booking.Customer:
+    """The customer of the reply being generated, from the conversation loaded
+    in this session. Previous conversations of the same contact may be loaded
+    too (the recap); they share the contact, so the identity holds. Anything
+    else ambiguous yields an unknown customer, who can manage nothing."""
+    loaded = [obj for obj in list(db.identity_map.values()) if isinstance(obj, Conversation) and obj.agent_id == agent.id]
+    candidates = [c for c in loaded if c.status != "resolved"] or loaded
+    if not candidates:
+        return booking.Customer()
+    if len(candidates) > 1:
+        contacts = {c.contact_id for c in candidates}
+        if len(contacts) == 1 and None not in contacts:
+            return booking.Customer(contact_id=contacts.pop())
+        return booking.Customer()
+    conversation = candidates[0]
+    if conversation.channel == "playground":
+        return booking.Customer(conversation_id=conversation.id, rehearsal=True)
+    verified = None
+    if conversation.channel in _PHONE_CHANNELS:
+        verified = phone_from_chat_id(conversation.external_chat_id)
+        if not verified and conversation.contact_id and conversation.channel != "phone":
+            contact = getattr(conversation, "contact", None)
+            verified = getattr(contact, "phone", None)
+    return booking.Customer(conversation_id=conversation.id, contact_id=conversation.contact_id, verified_phone=verified)
 
 
 def build_booking_specs(db: Session, agent: Agent) -> list[ToolSpec]:
@@ -162,11 +207,13 @@ def build_booking_specs(db: Session, agent: Agent) -> list[ToolSpec]:
             start = datetime.strptime(raw[:16], "%Y-%m-%d %H:%M").replace(tzinfo=zone)
         except ValueError:
             return f"'{raw}' is not a time like 2026-01-31 15:30. Use one check_availability returned.", True
+        customer = current_customer(db, agent)
+        phone = str(args.get("customer_phone") or "").strip() or (customer.verified_phone or "")
         try:
             appointment = booking.book(
                 db, client_id, service, start, customer_name=str(args.get("customer_name") or ""),
-                customer_phone=str(args.get("customer_phone") or ""), notes=str(args.get("notes") or ""),
-                source="agent", agent_id=agent.id,
+                customer_phone=phone, notes=str(args.get("notes") or ""),
+                source="agent", agent_id=agent.id, customer=customer,
             )
         except booking.BookingError as exc:
             if exc.status_code == 409:
@@ -187,17 +234,22 @@ def build_booking_specs(db: Session, agent: Agent) -> list[ToolSpec]:
         ]
 
     def find_handler(args: dict) -> tuple[str, bool]:
-        phone = str(args.get("customer_phone") or "")
-        if not booking.phones_match(phone, phone):
+        customer = current_customer(db, agent)
+        claimed = str(args.get("customer_phone") or "")
+        if customer.rehearsal and not booking.phones_match(claimed, claimed):
             return "That is not a valid phone number; ask for it.", True
-        found = booking.upcoming_for_phone(db, client_id, phone)
+        if not customer.known:
+            return "This chat cannot be matched to any appointment. The customer should contact the business directly.", True
+        found = booking.upcoming_for_customer(db, client_id, customer, claimed)
         return json.dumps({**today_line(), "appointments": _rows(found)}, ensure_ascii=False), False
 
     def cancel_handler(args: dict) -> tuple[str, bool]:
+        customer = current_customer(db, agent)
         appointment = booking.find_by_reference(db, client_id, str(args.get("reference") or ""))
         if (appointment is None or appointment.status != "confirmed"
-                or not booking.phones_match(appointment.customer_phone, str(args.get("customer_phone") or ""))):
-            return "No upcoming appointment matches that reference and phone. Look it up with find_appointments.", True
+                or not booking.owns(appointment, customer, str(args.get("customer_phone") or ""))):
+            return ("No upcoming appointment of the person in this chat matches that reference. Only their own "
+                    "appointments can be cancelled here; look them up with find_appointments."), True
         if appointment.end_at <= now_utc():
             return "That appointment is already in the past.", True
         booking.cancel(db, appointment)
@@ -210,6 +262,7 @@ def build_booking_specs(db: Session, agent: Agent) -> list[ToolSpec]:
     )
     service_prop = {"type": "string", "description": text["service"], "enum": list(by_name)}
     phone_prop = {"type": "string", "description": text["phone"]}
+    optional_phone = {"type": "string", "description": text["phone_optional"]}
     return [
         ToolSpec(
             name=CHECK_TOOL, description=f"{text['check']}\n{text['services']}:\n{listing}",
@@ -231,15 +284,15 @@ def build_booking_specs(db: Session, agent: Agent) -> list[ToolSpec]:
         ),
         ToolSpec(
             name=FIND_TOOL, description=text["find"],
-            input_schema={"type": "object", "properties": {"customer_phone": phone_prop}, "required": ["customer_phone"]},
+            input_schema={"type": "object", "properties": {"customer_phone": optional_phone}},
             handler=find_handler,
         ),
         ToolSpec(
             name=CANCEL_TOOL, description=text["cancel"],
             input_schema={
                 "type": "object",
-                "properties": {"reference": {"type": "string", "description": text["reference"]}, "customer_phone": phone_prop},
-                "required": ["reference", "customer_phone"],
+                "properties": {"reference": {"type": "string", "description": text["reference"]}, "customer_phone": optional_phone},
+                "required": ["reference"],
             },
             handler=cancel_handler,
         ),

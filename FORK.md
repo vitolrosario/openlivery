@@ -79,3 +79,4 @@ Upstream keeps one migration chain and a test (`tests/test_migration_conventions
 - `routers/products.py` imports `_portal_client` and `require_permission` from `routers/portal.py`. If upstream renames them, the app fails on import with a clear error, not a merge conflict. Point the import at the new names.
 - `services/products.py` reuses `media_library.normalize_upload`, `guess_mime`, `IMAGE_MIMES` and `MAX_IMAGE_UPLOAD_BYTES`.
 - `services/product_tools.py` uses `ToolSpec` (built-in tool handlers) and `ToolFile`, the same mechanism as `send_file`.
+- `services/booking_tools.py` finds the conversation being answered in the SQLAlchemy session the reply runs in, because `run_completion` is not given it. Every reply path loads the conversation there first. If upstream stops doing that, the tools fail closed: customers can book but not find or cancel. `tests/test_booking.py::test_a_real_whatsapp_reply_sees_the_chats_number` catches it.

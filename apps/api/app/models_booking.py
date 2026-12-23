@@ -102,6 +102,9 @@ class Appointment(Base):
     # Who booked it: the agent, the agency or the client's portal.
     source: Mapped[str] = mapped_column(String(20), default="agent", server_default="agent")
     agent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    # The chat it was booked in. With ``contact_id``, it is what lets a
+    # customer manage the appointment from a chat: never a phone they type.
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True)
     # Short code the customer quotes to cancel or change it.
     reference: Mapped[str] = mapped_column(String(12))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
